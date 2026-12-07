@@ -271,3 +271,18 @@ Implemented: `buildAskPayload` builds `mode_config` from `harness` or
 `model`+`effort` for `asi`, `effort`/`harness`/`allow_credits` are tool
 arguments, the driver captures `locked_reason`, and the answer reports the
 model that actually ran (`routed model:`), never the requested one.
+
+## Amendment 4: the app heals itself
+
+Electron ignores `--remote-debugging-port` on a second launch, so a normally
+started app cannot be attached. Instead of refusing, `ensureApp` now restarts the
+app with the port when it finds a running process without one, and reports
+`restarted: true` so tools can say so. `PERPLEXITY_NO_AUTORELAUNCH=1` restores
+the old refusal, and one explicit retry covers the race where the app is caught
+mid-shutdown.
+
+Verified from the installed plugin: kill the app, start it normally (no flag),
+call `session` → `debugging port: 9222 open`, `note: the app was running without
+a debugging port, so the plugin restarted it just now`, threads/models 200.
+`ask` in the same state answers and prepends the same note. With the opt-out
+set, the call returns `APP_NO_CDP` and the app is left untouched.

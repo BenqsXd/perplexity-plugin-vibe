@@ -14,6 +14,7 @@ function fail(message) {
 function formatAnswer(result) {
   const lines = [];
   const answer = String(result?.text || '').trim();
+  if (result?.restartedApp) lines.push('(The Perplexity app was running without a debugging port, so the plugin restarted it. Unsent input in the app was lost.)');
   if (result?.status === 'BLOCKED') {
     const reason = result?.lockedReason ? ` (locked_reason: ${result.lockedReason})` : '';
     lines.push(`Routed to ${result?.model || 'unknown'}, but the app blocked execution${reason}.`);
@@ -132,16 +133,17 @@ export const tools = [
   },
   {
     name: 'session',
-    description: 'Report whether the Perplexity app is attachable and whether its session answers as a signed-in account.',
+    description: 'Report whether the Perplexity app is attachable and whether its session answers as a signed-in account. Restarts the app itself when it was started without a debugging port.',
     inputSchema: { type: 'object', properties: {}, required: [] },
     async handler() {
       const exe = await resolveAppExecutable();
-      const version = await cdpVersion(DEFAULT_PORT);
       const lines = [];
       lines.push(`app: ${exe || 'not found'}`);
-      lines.push(`debugging port: ${version ? `${DEFAULT_PORT} open (${version.Browser})` : 'closed'}`);
       try {
         const report = await sessionReport();
+        const version = await cdpVersion(DEFAULT_PORT);
+        lines.push(`debugging port: ${version ? `${DEFAULT_PORT} open (${version.Browser})` : 'closed'}`);
+        if (report.app?.restarted) lines.push('note: the app was running without a debugging port, so the plugin restarted it just now.');
         lines.push(`threads: HTTP ${report.threads.status}`);
         lines.push(`models: HTTP ${report.models.status}`);
         lines.push(`subscription: HTTP ${report.subscription.status} ${report.subscription.body.slice(0, 200)}`);
@@ -279,7 +281,7 @@ export const tools = [
   },
   {
     name: 'relaunch',
-    description: 'Restart the Perplexity app with a debugging port. Anything unsent in the app is lost.',
+    description: 'Restart the Perplexity app with a debugging port on demand. Tools already do this automatically; use it to recover a wedged app. Anything unsent in the app is lost.',
     inputSchema: { type: 'object', properties: {}, required: [] },
     async handler() {
       try {

@@ -33,12 +33,14 @@ the Perplexity desktop app. If the app lives somewhere unusual, set
 
 ## First run
 
-Call `session`. Outcomes:
+Call `session`. It attaches, or restarts the app, by itself:
 
-- `session: working` — done.
-- `app is running without a debugging port` — call `relaunch`; anything unsent
-  in the app is lost.
-- app not running — the plugin launches it with a debugging port itself.
+- app already listening — attaches.
+- app not running — the plugin launches it with a debugging port.
+- app running normally, without a port — the plugin restarts it with the port.
+  Anything typed and unsent in the app is lost, and the tool result says the
+  restart happened. Set `PERPLEXITY_NO_AUTORELAUNCH=1` to turn that into a
+  refusal instead, then start the app through `relaunch` when convenient.
 
 ## Tools
 

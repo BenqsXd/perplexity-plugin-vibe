@@ -16,12 +16,14 @@ Call `session`. Three outcomes:
 | Output | Meaning | Action |
 |---|---|---|
 | `session: working` | app attached, account answers | nothing |
-| `session: could not attach. The Perplexity app is running without a debugging port...` | app started normally | call `relaunch` |
+| note that the plugin restarted the app | app was running without a debugging port | nothing; it healed itself |
+| `PERPLEXITY_NO_AUTORELAUNCH=1 blocks the automatic restart` | opt-out is set | call `relaunch`, or unset the variable |
 | `app: not found` | app not installed where expected | install it, or set `PERPLEXITY_APP_EXE` |
 
-`relaunch` kills and restarts the app with `--remote-debugging-port=9222`.
-Anything typed and unsent in the app is lost, so call it only when asked or when
-`session` says to.
+The plugin restarts the app with `--remote-debugging-port=9222` whenever it
+finds it running without a port, because Electron ignores the flag on a second
+launch. Unsent input in the app is lost by that restart, which the tool result
+states. `PERPLEXITY_NO_AUTORELAUNCH=1` disables the automatic restart.
 
 ## What "working" means
 

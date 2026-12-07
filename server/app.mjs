@@ -16,7 +16,7 @@ export const MAIN_URL = 'http://perplexity.localhost/';
 
 export class AppNotAttachable extends Error {
   constructor() {
-    super('The Perplexity app is running without a debugging port. Call relaunch to restart it; anything typed and unsent in the app is lost.');
+    super('The Perplexity app is running without a debugging port and PERPLEXITY_NO_AUTORELAUNCH=1 blocks the automatic restart. Call relaunch, or unset that variable, to let the plugin restart it. Anything typed and unsent in the app is lost.');
     this.code = 'APP_NO_CDP';
   }
 }
@@ -120,19 +120,24 @@ export async function relaunchApp({ port = DEFAULT_PORT } = {}) {
   return launch({ port });
 }
 
-export async function ensureApp({ port = DEFAULT_PORT, restart = false } = {}) {
+// The app is normally started by the user without a debugging port, and Electron
+// ignores the flag on a second launch. So when it is running but unattachable,
+// restart it ourselves. PERPLEXITY_NO_AUTORELAUNCH=1 turns that into an error
+// instead, for people who would rather lose nothing typed in the app.
+export async function ensureApp({ port = DEFAULT_PORT, restart } = {}) {
   const version = await cdpVersion(port);
-  if (version) return { port, version, reused: true };
+  if (version) return { port, version, reused: true, restarted: false };
 
   const running = await appProcesses();
-  if (running && !restart) throw new AppNotAttachable();
-  if (running && restart) {
+  const autoRestart = restart ?? process.env.PERPLEXITY_NO_AUTORELAUNCH !== '1';
+  if (running && !autoRestart) throw new AppNotAttachable();
+  if (running) {
     try { await execFileAsync('taskkill', ['/IM', 'Perplexity.exe', '/F']); } catch {}
-    await new Promise((r) => setTimeout(r, 2500));
+    await new Promise((r) => setTimeout(r, 3000));
   }
 
   const launched = await launch({ port });
-  return { ...launched, reused: false };
+  return { ...launched, reused: false, restarted: Boolean(running) };
 }
 
 export async function listTargets(port) {

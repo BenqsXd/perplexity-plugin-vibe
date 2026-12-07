@@ -218,8 +218,17 @@ globalThis.__pplx = (() => {
 })();
 `;
 
-async function openSession({ restart = false, port } = {}) {
-  const app = await ensureApp({ restart, port });
+async function openSession({ restart, port } = {}) {
+  let app;
+  try {
+    app = await ensureApp({ restart, port });
+  } catch (error) {
+    // The app can be caught mid-shutdown: it looks running but is on its way out.
+    // One explicit retry turns that race into a restart instead of a refusal.
+    if (error?.code !== 'APP_NO_CDP' || process.env.PERPLEXITY_NO_AUTORELAUNCH === '1') throw error;
+    await new Promise((r) => setTimeout(r, 1500));
+    app = await ensureApp({ restart: true, port });
+  }
   let lastError;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
@@ -290,7 +299,7 @@ export async function ask({ onProgress, timeoutMs = 10 * 60 * 1000, allowCredits
       { timeoutMs: timeoutMs + 20000 },
     );
     onProgress?.({ chars: String(state?.text || '').length, status: state?.status || 'done' });
-    return state;
+    return { ...state, restartedApp: Boolean(session.app?.restarted) };
   } finally {
     session.close();
   }
@@ -324,18 +333,33 @@ export async function threads(limit = 10) {
 }
 
 export async function sessionReport() {
-  const probe = async (method, path, body) => {
-    try {
-      const result = await rawRequest(method, path, body);
-      return { status: result.status, body: String(result.body || '').slice(0, 2000) };
-    } catch (error) {
-      return { status: 0, body: error.message };
-    }
-  };
-  const threadsProbe = await probe('POST', '/rest/thread/list_ask_threads', { limit: 1, offset: 0 });
-  const modelsProbe = await probe('GET', '/rest/models/config/v2');
-  const subscriptionProbe = await probe('GET', '/rest/user/pplx-subscription');
-  return { threads: threadsProbe, models: modelsProbe, subscription: subscriptionProbe };
+  const session = await pageSession();
+  try {
+    const probe = async (method, path, body) => {
+      try {
+        const result = await session.raw(method, path, body);
+        return { status: result.status, body: String(result.body || '').slice(0, 2000) };
+      } catch (error) {
+        return { status: 0, body: error.message };
+      }
+    };
+    const threadsProbe = await probe('POST', '/rest/thread/list_ask_threads', { limit: 1, offset: 0 });
+    const modelsProbe = await probe('GET', '/rest/models/config/v2');
+    const subscriptionProbe = await probe('GET', '/rest/user/pplx-subscription');
+    return {
+      threads: threadsProbe,
+      models: modelsProbe,
+      subscription: subscriptionProbe,
+      app: {
+        port: session.app?.port,
+        restarted: Boolean(session.app?.restarted),
+        reused: Boolean(session.app?.reused),
+        browser: session.app?.version?.Browser,
+      },
+    };
+  } finally {
+    session.close();
+  }
 }
 
 export async function relaunch() {
