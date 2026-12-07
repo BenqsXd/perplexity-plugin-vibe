@@ -44,7 +44,7 @@ Call `session`. Outcomes:
 
 | Tool | What it does |
 |---|---|
-| `ask` | Ask Perplexity; returns the answer, sources, thread link. Takes `mode`, `sources`, `search_focus`, `incognito`, `model` |
+| `ask` | Ask Perplexity; returns the answer, sources, thread link. Takes `mode`, `model`, `effort`, `harness`, `allow_credits`, `sources`, `search_focus`, `incognito` |
 | `models` | Models and query modes available on the account |
 | `session` | App path, port state, and whether the account session answers |
 | `threads` | Recent threads |
@@ -56,13 +56,35 @@ Call `session`. Outcomes:
 | `status` | App path, port, one round-trip check |
 | `relaunch` | Restart the app with a debugging port |
 
-Modes: `copilot` (Pro search, default) and `concise`. Deep research and
-Computer run only in the app UI; the app's proxy rejects their payloads.
+Modes: `copilot` (Pro search, default), `concise`, and `asi` (Computer).
 
-**Model selection is advisory.** The app resolves the model server-side from the
-account's own preference and reports the resolved one in `display_model`; a
-`model` argument is forwarded but the app may ignore it. `models` is still the
-way to see what the account has.
+## Routing model and effort
+
+Two routing paths, both measured against the live app:
+
+**Search (`copilot`, `concise`)** sends `model` as `model_preference`. The
+account's entitled default (`pplx_pro` here) is honoured and echoed back. Other
+catalog ids, including the `*thinking` variants, are recorded by the server as
+`user_selected_model` but resolved to the default; the app's own UI does exactly
+the same, so this is an account entitlement, not a plugin limitation. The tool
+prints the model that actually ran.
+
+**Computer (`asi`)** routes exactly. The plugin builds the app's own
+`mode_config`:
+
+- `harness: light | standard | high | ultra` resolves from the account's harness
+  table (`light` → `pplx_asi_sonnet` at `medium`, `ultra` → `pplx_asi_fable_5` at
+  `high`).
+- `model` + `effort` (`minimal|low|medium|high|xhigh|max`) sets
+  `orchestrator_model` and `orchestrator_effort` directly.
+
+Verified: `harness: ultra` → `pplx_asi_fable_5`, `model: pplx_asi_gpt_6_2_astra`
++ `effort: low` → that model. `maximum` is rejected by the server (400); the
+accepted enum is the one above.
+
+Computer spends credits, and this account reports `locked_reason:
+insufficient_credits`, so `asi` is refused unless you pass `allow_credits: true`.
+With credits available the same call runs at the routed model and effort.
 
 ## Skills and agent
 

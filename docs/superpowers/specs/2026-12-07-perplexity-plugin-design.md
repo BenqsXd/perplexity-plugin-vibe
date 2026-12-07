@@ -238,3 +238,36 @@ back as `display_model`). `raw` remains as the escape hatch.
 
 Deleted: the extension, `server/bridge.mjs`, `server/browser.mjs`,
 `server/page.mjs`. The plugin now depends on the desktop app and nothing else.
+
+## Amendment 3: model and effort routing
+
+Routing was researched against the live app, not guessed. Findings:
+
+1. The app's own model picker writes
+   `pplx.local-user-settings.preferredSearchModels-v1 = {"search":"<id>"}` and the
+   submit path sends that id as `params.model_preference`. The plugin does the
+   same directly.
+2. For **search** modes the server records the pick as `user_selected_model` but
+   resolves the answer to the account default (`turbo` / `pplx_pro`). The app's
+   own UI produces the identical result (`user_selected_model: gpt6_2_sol`,
+   `display_model: turbo`), so this is an entitlement, not a plugin defect.
+   Only entitled ids are honoured; `pplx_pro` echoes back.
+3. The **Computer** path (`mode: "asi"`) carries routing in `params.mode_config`,
+   whose wire shape is `{version:1, harness_mode}` or
+   `{version:1, orchestrator_model, orchestrator_effort}`. Verified echoes:
+   `harness ultra → pplx_asi_fable_5`, `pplx_asi_gpt_6_2_astra + low →
+   pplx_asi_gpt_6_2_astra`, `harness light → pplx_asi_sonnet`.
+4. Effort enum accepted by the server: `none`, `minimal`, `low`, `medium`,
+   `high`, `xhigh`, `max`. `maximum` returns HTTP 400. Harness presets come from
+   `computer_harness.modes` in `/rest/models/config/v2`
+   (light: sonnet/medium, standard: opus/medium, high: gpt-6.2-astra/medium,
+   ultra: fable-5/high).
+5. Computer runs are credit-metered: blocked entries carry
+   `locked_reason: "insufficient_credits"`. This account has none, so `asi`
+   refuses unless `allow_credits: true`, matching the design's no-silent-credits
+   rule.
+
+Implemented: `buildAskPayload` builds `mode_config` from `harness` or
+`model`+`effort` for `asi`, `effort`/`harness`/`allow_credits` are tool
+arguments, the driver captures `locked_reason`, and the answer reports the
+model that actually ran (`routed model:`), never the requested one.

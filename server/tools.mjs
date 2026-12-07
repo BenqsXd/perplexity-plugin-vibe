@@ -14,9 +14,14 @@ function fail(message) {
 function formatAnswer(result) {
   const lines = [];
   const answer = String(result?.text || '').trim();
-  lines.push(answer || '(no answer text returned)');
+  if (result?.status === 'BLOCKED') {
+    const reason = result?.lockedReason ? ` (locked_reason: ${result.lockedReason})` : '';
+    lines.push(`Routed to ${result?.model || 'unknown'}, but the app blocked execution${reason}.`);
+  } else {
+    lines.push(answer || '(no answer text returned)');
+  }
   lines.push('');
-  lines.push(`model: ${result?.model || 'unknown'} | mode: ${result?.searchMode || result?.mode || 'unknown'} | status: ${result?.status || 'unknown'}`);
+  lines.push(`routed model: ${result?.model || 'unknown'} | mode: ${result?.searchMode || result?.mode || 'unknown'} | status: ${result?.status || 'unknown'}`);
   if (result?.threadSlug) lines.push(`thread: https://www.perplexity.ai/search/${result.threadSlug}`);
   if (result?.sources?.length) {
     lines.push('');
@@ -46,16 +51,20 @@ export const tools = [
     description: [
       'Ask Perplexity and return its web-grounded answer with citations.',
       'Runs through the Perplexity desktop app that is signed in to the account, so no API key and no API credits are used.',
-      'mode: copilot (Pro search, default) or concise. Deep research and Computer run only inside the app UI; the app proxy rejects their payloads.',
-      'model: forwarded as a preference, but the app resolves the effective model server-side and reports it back. models lists what the account has.',
+      'Routing. mode copilot/concise (Pro search) honours model only for ids the account is entitled to; the server reports the resolved model as "model".',
+      'mode asi (Computer) routes exactly: pass harness (light, standard, high, ultra) for a preset, or model plus effort (minimal, low, medium, high, xhigh, max).',
+      'The routed model is echoed back; Computer execution can come back BLOCKED when the app wants approval.',
       'sources: subset of web, scholar, social, finance.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'The question or task for Perplexity.' },
-        model: { type: 'string', description: 'Preferred model id from the models tool. The app may resolve a different one.' },
-        mode: { type: 'string', enum: ['copilot', 'concise'], description: 'copilot (Pro search) or concise. Default copilot.' },
+        model: { type: 'string', description: 'Model id from the models tool. Search modes treat it as a preference; asi mode uses it as the orchestrator model.' },
+        mode: { type: 'string', enum: ['copilot', 'concise', 'asi'], description: 'copilot (Pro search, default), concise, or asi (Computer, exact routing).' },
+        effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: 'Reasoning effort. Applies to mode asi; ignored elsewhere.' },
+        harness: { type: 'string', enum: ['light', 'standard', 'high', 'ultra'], description: 'Computer harness preset (model plus effort). Overrides model and effort when set.' },
+        allow_credits: { type: 'boolean', description: 'Required true for mode asi, which spends credits. Default false: asi is refused.' },
         sources: { type: 'array', items: { type: 'string', enum: SOURCES }, description: 'Search sources. Default ["web"].' },
         search_focus: { type: 'string', description: 'internet (default), academic, writing, math, social, finance.' },
         incognito: { type: 'boolean', description: 'Do not save the thread to history.' },
@@ -66,8 +75,11 @@ export const tools = [
       try {
         const result = await ask({
           query: args.query,
-          model: args.model || 'turbo',
+          model: args.model || (args.mode === 'asi' ? 'pplx_asi' : 'turbo'),
           mode: args.mode || 'copilot',
+          effort: args.effort,
+          harness: args.harness,
+          allowCredits: Boolean(args.allow_credits),
           sources: args.sources?.length ? args.sources : ['web'],
           searchFocus: args.search_focus || 'internet',
           incognito: Boolean(args.incognito),
@@ -99,6 +111,17 @@ export const tools = [
           for (const mode of modes) {
             const tier = mode.subscriptionTier ? ` [${mode.subscriptionTier}]` : '';
             lines.push(`- ${mode.id} — ${mode.label}${tier}: ${mode.description}`);
+          }
+        }
+        if (config?.default_models) {
+          lines.push('', 'defaults per mode:');
+          for (const [mode, id] of Object.entries(config.default_models)) lines.push(`- ${mode}: ${id}`);
+        }
+        const harness = config?.computer_harness;
+        if (harness?.modes) {
+          lines.push('', `computer harness (default ${harness.default_mode}); pass harness to ask with mode asi:`);
+          for (const [name, preset] of Object.entries(harness.modes)) {
+            lines.push(`- ${name} — ${preset.label}: ${preset.orchestrator_model} at effort ${preset.orchestrator_effort}`);
           }
         }
         return text(lines.join('\n'));

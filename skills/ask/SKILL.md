@@ -28,9 +28,14 @@ Bad fits:
 `perplexity.ask` with:
 
 - `query` — the whole question, self-contained, with the material inlined
-- `mode` — `copilot` for Pro search, `concise` for a fast answer
-- `model` — a preference; the app resolves the effective model server-side and
-  reports it back, so do not rely on a specific one
+- `mode` — `copilot` for Pro search, `concise` for a fast answer, `asi` for
+  Computer
+- `model` — search modes treat it as a preference and report the model that ran;
+  `asi` uses it as the orchestrator model, routed exactly
+- `effort` — `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; applies to `asi`
+- `harness` — `light`, `standard`, `high`, `ultra`; a Computer preset that
+  overrides `model` and `effort`
+- `allow_credits` — `asi` spends credits, so it is refused unless this is true
 - `sources` — `["web"]` by default, or add `scholar`, `social`, `finance`
 
 For long material, state the question first, then paste the material under a

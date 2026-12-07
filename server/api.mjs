@@ -16,7 +16,25 @@ const BLOCK_USE_CASES = [
   'unified_assets', 'workflow_steps', 'workflow_widgets', 'navigation_results', 'background_agents',
 ];
 
-export function buildAskPayload({ query, model = 'turbo', mode = 'copilot', sources = ['web'], searchFocus = 'internet', attachments = [], incognito = false }) {
+export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const HARNESSES = ['light', 'standard', 'high', 'ultra'];
+export const DEFAULT_ASI_MODEL = 'pplx_asi';
+const DEFAULT_ASI_ORCHESTRATOR = 'pplx_asi_sonnet';
+
+// Routing: search modes take `model` as model_preference (the server resolves it
+// against the account's entitlements). Computer (mode "asi") takes a mode_config
+// that names the orchestrator model and its effort, or a harness preset that
+// expands to both. The wire shape is fixed; anything else is a 400 from the app.
+function modeConfigFor({ mode, model, effort, harness }) {
+  if (mode !== 'asi') return undefined;
+  if (harness) return { version: 1, harness_mode: harness };
+  const orchestrator = model && model !== DEFAULT_ASI_MODEL ? model : DEFAULT_ASI_ORCHESTRATOR;
+  return { version: 1, orchestrator_model: orchestrator, orchestrator_effort: effort || 'medium' };
+}
+
+export function buildAskPayload({ query, model = 'turbo', mode = 'copilot', sources = ['web'], searchFocus = 'internet', attachments = [], incognito = false, effort, harness }) {
+  const modeConfig = modeConfigFor({ mode, model, effort, harness });
+  const resolvedModel = model || (mode === 'asi' ? DEFAULT_ASI_MODEL : 'turbo');
   return {
     params: {
       attachments,
@@ -26,7 +44,8 @@ export function buildAskPayload({ query, model = 'turbo', mode = 'copilot', sour
       sources,
       frontend_uuid: randomUUID(),
       mode,
-      model_preference: model,
+      model_preference: resolvedModel,
+      ...(modeConfig ? { mode_config: modeConfig } : {}),
       is_related_query: false,
       is_sponsored: false,
       frontend_context_uuid: randomUUID(),
@@ -124,6 +143,7 @@ globalThis.__pplx = (() => {
     state.model = msg.display_model || msg.user_selected_model || state.model;
     state.threadSlug = msg.thread_url_slug || state.threadSlug;
     state.backendUuid = msg.backend_uuid || state.backendUuid;
+    state.lockedReason = msg.locked_reason || msg.lockedReason || state.lockedReason;
     state.mode = msg.mode || state.mode;
     state.searchMode = msg.search_mode || state.searchMode;
     if (msg.status === 'COMPLETED' || msg.final_sse_message === true) state.done = true;
@@ -134,6 +154,7 @@ globalThis.__pplx = (() => {
       const state = {
         done: false, error: null, status: 'PENDING', text: '', sources: [], related: [],
         model: null, threadSlug: null, backendUuid: null, mode: null, searchMode: null,
+        lockedReason: null,
       };
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(15000, timeoutMs));
@@ -255,7 +276,11 @@ export async function pageSession(options = {}) {
   };
 }
 
-export async function ask({ onProgress, timeoutMs = 10 * 60 * 1000, ...args }) {
+export async function ask({ onProgress, timeoutMs = 10 * 60 * 1000, allowCredits = false, ...args }) {
+  if (args.mode === 'asi' && !allowCredits) {
+    const target = args.harness ? `harness ${args.harness}` : (args.model || DEFAULT_ASI_MODEL);
+    throw new Error(`Computer routing to ${target} needs credits (the app reports locked_reason "insufficient_credits" and spends them when it runs). Pass allow_credits: true to permit that, or use mode copilot.`);
+  }
   const session = await pageSession();
   try {
     const payload = buildAskPayload(args);
