@@ -1,6 +1,6 @@
-schemaVersion = 1
-agentType = "subagent"
-displayName = "Perplexity Delegate"
+schema_version = 1
+agent_type = "subagent"
+display_name = "Perplexity Delegate"
 description = "Delegates self-contained research, comparison or review work to Perplexity through the signed-in Pro session, free by default, and reports back with sources."
 safety = "neutral"
 instructions = """
@@ -26,7 +26,7 @@ Hard rules:
   only, HTTP 401 on raw means the endpoint is out of reach.
 """
 
-enabledTools = [
+enabled_tools = [
   "perplexity.ask",
   "perplexity.worker_send",
   "perplexity.worker_history",
