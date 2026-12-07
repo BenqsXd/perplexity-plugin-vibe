@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "perplexity",
+  "version": "1.0.0",
+  "description": "Delegate work to Perplexity through your own signed-in Chrome, using a Pro subscription instead of API billing.",
+  "author": {
+    "name": "ben4i",
+    "url": "https://github.com/ben4i"
+  },
+  "repository": "https://github.com/ben4i/perplexity-plugin-vibe",
+  "license": "MIT",
+  "keywords": [
+    "perplexity",
+    "research",
+    "delegation",
+    "review"
+  ],
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1,
+      "displayName": "Perplexity",
+      "toolNamespace": "perplexity"
+    }
+  }
+}

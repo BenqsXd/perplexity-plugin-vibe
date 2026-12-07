@@ -1,0 +1,294 @@
+import { AppNotAttachable, resolveAppExecutable, cdpVersion, DEFAULT_PORT } from './app.mjs';
+import { ask, httpRequest, models, relaunch, sessionReport, spaces, threads } from './api.mjs';
+
+const SOURCES = ['web', 'scholar', 'social', 'finance'];
+
+function text(body) {
+  return { content: [{ type: 'text', text: body }] };
+}
+
+function fail(message) {
+  return { content: [{ type: 'text', text: message }], isError: true };
+}
+
+function formatAnswer(result) {
+  const lines = [];
+  const answer = String(result?.text || '').trim();
+  lines.push(answer || '(no answer text returned)');
+  lines.push('');
+  lines.push(`model: ${result?.model || 'unknown'} | mode: ${result?.searchMode || result?.mode || 'unknown'} | status: ${result?.status || 'unknown'}`);
+  if (result?.threadSlug) lines.push(`thread: https://www.perplexity.ai/search/${result.threadSlug}`);
+  if (result?.sources?.length) {
+    lines.push('');
+    lines.push('sources:');
+    result.sources.slice(0, 25).forEach((source, index) => {
+      lines.push(`${index + 1}. ${source.title}\n   ${source.url}`);
+    });
+    if (result.sources.length > 25) lines.push(`   ... ${result.sources.length - 25} more`);
+  }
+  if (result?.related?.length) {
+    lines.push('');
+    lines.push(`follow-ups: ${result.related.join(' | ')}`);
+  }
+  return lines.join('\n');
+}
+
+function attachFailure(error) {
+  if (error instanceof AppNotAttachable || error?.code === 'APP_NO_CDP') {
+    return 'The Perplexity app is running without a debugging port. Call relaunch to restart it; anything typed and unsent in the app is lost.';
+  }
+  return error?.message || String(error);
+}
+
+export const tools = [
+  {
+    name: 'ask',
+    description: [
+      'Ask Perplexity and return its web-grounded answer with citations.',
+      'Runs through the Perplexity desktop app that is signed in to the account, so no API key and no API credits are used.',
+      'mode: copilot (Pro search, default) or concise. Deep research and Computer run only inside the app UI; the app proxy rejects their payloads.',
+      'model: forwarded as a preference, but the app resolves the effective model server-side and reports it back. models lists what the account has.',
+      'sources: subset of web, scholar, social, finance.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The question or task for Perplexity.' },
+        model: { type: 'string', description: 'Preferred model id from the models tool. The app may resolve a different one.' },
+        mode: { type: 'string', enum: ['copilot', 'concise'], description: 'copilot (Pro search) or concise. Default copilot.' },
+        sources: { type: 'array', items: { type: 'string', enum: SOURCES }, description: 'Search sources. Default ["web"].' },
+        search_focus: { type: 'string', description: 'internet (default), academic, writing, math, social, finance.' },
+        incognito: { type: 'boolean', description: 'Do not save the thread to history.' },
+      },
+      required: ['query'],
+    },
+    async handler(args, ctx) {
+      try {
+        const result = await ask({
+          query: args.query,
+          model: args.model || 'turbo',
+          mode: args.mode || 'copilot',
+          sources: args.sources?.length ? args.sources : ['web'],
+          searchFocus: args.search_focus || 'internet',
+          incognito: Boolean(args.incognito),
+          onProgress: (progress) => ctx?.progress(`${progress.chars || 0} chars, ${progress.status || 'working'}`),
+        });
+        if (result?.error) return fail(`Perplexity error: ${result.error}`);
+        return text(formatAnswer(result));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'models',
+    description: 'List the models and query modes available to this Perplexity account.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const config = await models();
+        const entries = Object.entries(config?.models || {});
+        const modesResult = await httpRequest('GET', '/rest/models/modes');
+        const modes = modesResult.status === 200 ? (JSON.parse(modesResult.body).modes || []) : [];
+        const lines = ['models:'];
+        for (const [id, meta] of entries.sort((a, b) => String(a[1].provider).localeCompare(String(b[1].provider)))) {
+          lines.push(`- ${id} — ${meta.label} (${meta.provider}, ${meta.mode})`);
+        }
+        if (modes.length) {
+          lines.push('', 'modes:');
+          for (const mode of modes) {
+            const tier = mode.subscriptionTier ? ` [${mode.subscriptionTier}]` : '';
+            lines.push(`- ${mode.id} — ${mode.label}${tier}: ${mode.description}`);
+          }
+        }
+        return text(lines.join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'session',
+    description: 'Report whether the Perplexity app is attachable and whether its session answers as a signed-in account.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      const exe = await resolveAppExecutable();
+      const version = await cdpVersion(DEFAULT_PORT);
+      const lines = [];
+      lines.push(`app: ${exe || 'not found'}`);
+      lines.push(`debugging port: ${version ? `${DEFAULT_PORT} open (${version.Browser})` : 'closed'}`);
+      try {
+        const report = await sessionReport();
+        lines.push(`threads: HTTP ${report.threads.status}`);
+        lines.push(`models: HTTP ${report.models.status}`);
+        lines.push(`subscription: HTTP ${report.subscription.status} ${report.subscription.body.slice(0, 200)}`);
+        if (report.threads.status === 200 && report.models.status === 200) {
+          lines.push('', 'session: working. Requests run as the app\'s signed-in account.');
+        } else if (report.threads.status === 0) {
+          lines.push('', `session: failed. ${report.threads.body}`);
+        }
+      } catch (error) {
+        lines.push(`session: could not attach. ${attachFailure(error)}`);
+      }
+      return text(lines.join('\n'));
+    },
+  },
+  {
+    name: 'threads',
+    description: 'List recent Perplexity threads for this account.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'How many threads to list. Default 10.' } }, required: [] },
+    async handler(args) {
+      try {
+        const list = await threads(args.limit || 10);
+        if (!Array.isArray(list) || !list.length) return text('No saved threads.');
+        return text(list.map((thread) => {
+          const title = thread.title || thread.last_query || thread.first_query || '(untitled)';
+          const slug = thread.slug || thread.last_query_slug || thread.thread_url_slug || '';
+          return `- ${title}${slug ? `\n  https://www.perplexity.ai/search/${slug}` : ''}`;
+        }).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'spaces',
+    description: 'List Perplexity Spaces visible to this account.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const data = await spaces();
+        const groups = Object.entries(data || {}).filter(([, value]) => Array.isArray(value) && value.length);
+        if (!groups.length) return text('No spaces.');
+        return text(groups.map(([group, items]) => [
+          `${group}:`,
+          ...items.map((space) => `- ${space.title || space.name || space.slug || 'untitled'}`),
+        ].join('\n')).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'computer_tasks',
+    description: 'List Perplexity Computer (agentic browser) tasks on this account.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'How many to list. Default 10.' } }, required: [] },
+    async handler(args) {
+      try {
+        const result = await httpRequest('POST', '/rest/thread/list_computer_tasks', { limit: args.limit || 10, offset: 0 });
+        if (result.status !== 200) return fail(`computer tasks returned HTTP ${result.status}: ${String(result.body).slice(0, 200)}`);
+        const list = JSON.parse(result.body);
+        if (!Array.isArray(list) || !list.length) return text('No Computer tasks.');
+        return text(list.map((task) => {
+          const title = task.title || task.last_query || task.query_str || '(untitled)';
+          const link = task.link || task.thread_url_slug || '';
+          return `- ${title}${link ? `\n  ${link}` : ''}`;
+        }).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'files',
+    description: 'List files attached to this Perplexity account, with download locations.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const result = await httpRequest('GET', '/rest/assets/');
+        if (result.status !== 200) return fail(`assets returned HTTP ${result.status}: ${String(result.body).slice(0, 200)}`);
+        const assets = JSON.parse(result.body).assets || [];
+        if (!assets.length) return text('No files.');
+        return text(assets.map((asset) => {
+          const name = asset.file_name || asset.name || asset.asset_id;
+          return `- ${name}${asset.location ? `\n  ${asset.location}` : ''}`;
+        }).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'tasks',
+    description: 'List Perplexity Tasks scheduled on this account.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const result = await httpRequest('GET', '/rest/tasks/');
+        if (result.status !== 200) return fail(`tasks returned HTTP ${result.status}: ${String(result.body).slice(0, 200)}`);
+        const tasks = JSON.parse(result.body).tasks || [];
+        if (!tasks.length) return text('No tasks.');
+        return text(tasks.map((task) => `- ${task.title || task.name || task.id}${task.schedule ? ` (${task.schedule})` : ''}`).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'raw',
+    description: [
+      'Call any Perplexity REST endpoint through the app session. Escape hatch for features without a dedicated tool.',
+      'Only paths starting with /rest/ or /api/ are allowed, and only GET or POST.',
+      'Verified through the app proxy: threads, computer tasks, assets, tasks, spaces, models. Automations and connectors answer 401 there.',
+      'Example: {method:"POST", path:"/rest/thread/list_ask_threads", body:{limit:5}}.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string', description: 'GET or POST.' },
+        path: { type: 'string', description: 'Path such as /rest/models/config/v2.' },
+        body: { type: 'object', description: 'JSON body for POST.' },
+      },
+      required: ['method', 'path'],
+    },
+    async handler(args) {
+      const method = String(args.method || 'GET').toUpperCase();
+      if (!['GET', 'POST'].includes(method)) return fail('Only GET and POST are allowed.');
+      const path = String(args.path || '');
+      if (!/^\/(rest|api)\//.test(path)) return fail('Path must start with /rest/ or /api/.');
+      try {
+        const result = await httpRequest(method, path, args.body);
+        return text(`HTTP ${result.status}\n${String(result.body).slice(0, 40000)}`);
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'relaunch',
+    description: 'Restart the Perplexity app with a debugging port. Anything unsent in the app is lost.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const info = await relaunch();
+        return text(`Perplexity restarted with debugging port ${info.port} (${info.version.Browser}).`);
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'status',
+    description: 'Report the Perplexity app path, debugging port state, and one round-trip through the app proxy.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      const exe = await resolveAppExecutable();
+      const version = await cdpVersion(DEFAULT_PORT);
+      const lines = [
+        `app: ${exe || 'not found'}`,
+        `port: ${DEFAULT_PORT} ${version ? 'open' : 'closed'}`,
+      ];
+      try {
+        const result = await httpRequest('GET', '/rest/models/modes');
+        lines.push(`round trip: HTTP ${result.status} (${String(result.body).length} bytes)`);
+      } catch (error) {
+        lines.push(`round trip: failed. ${attachFailure(error)}`);
+      }
+      return text(lines.join('\n'));
+    },
+  },
+];
+
+export function findTool(name) {
+  return tools.find((tool) => tool.name === name);
+}
