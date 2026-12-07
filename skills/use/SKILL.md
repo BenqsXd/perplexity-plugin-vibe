@@ -121,28 +121,54 @@ Do not retry; report it and offer the free path.
 
 ## Intelligence ranking, highest reasoning level
 
-Composite of public numbers found on 2026-12-07. Where no public measurement
-exists the order is an estimate and is marked. Treat this as a routing hint, not
-fact.
+Source: the supplied ranking table, built on **AA index v5** and **LiveBench 2.0**
+at each model's highest reasoning level. Use this list, not vendor claims: the
+old scores floating around (Opus 5.5 "83.2") came from the deprecated v4 index.
+AA v5 and LiveBench disagree by design, so read both columns.
 
-| # | Model (highest level) | Evidence | Confidence |
-|---|---|---|---|
-| 1 | Claude Opus 5.5 Thinking | 83.2 max effort (zerx), AMR 86.5 #1, SWE-Bench Verified 81.4% | measured |
-| 2 | Claude Fable 5.2 Thinking | 83.0 for Fable 5 max effort; Terminal-Bench 4.0 67.6%; leads several coding/reasoning boards | measured |
-| 3 | GPT-6.2 Astra Thinking | OpenAI index +1.7 over GPT-6 Astra; Terminal-Bench-Science 0.1 77.1% (GPT-6 Astra itself: 82.2 max, GPQA 96%) | partly measured |
-| 4 | GPT-6.2 Sol Thinking | within 1 point of Astra on coding, cheaper | partly measured |
-| 5 | Gemini 4 Hydrogen Thinking | provider benchmark suite published, no extracted numbers | estimated |
-| 6 | Gemini 4 Neon Thinking | GPQA Diamond 96.3% xHigh | measured (one benchmark) |
-| 7 | Gemini 4 Carbon Thinking | no public numbers | estimated |
-| 8 | Claude Sonnet 5.5 Thinking | no public numbers; below Opus 5.5 | estimated |
-| 9 | Grok 4.7 xHigh | benchmarks 59, win rate 39 on firewirks | measured (weak board) |
-| 10 | Kimi K3 Thinking | highest open-weights GPQA 93.5% | measured |
-| 11 | GLM 5.3 Thinking | BenchAlign 63.2/100, #42 of 219 | measured |
-| 12 | Nemotron 3.5 Super VL Thinking | no public numbers | estimated |
-| 13 | Computer-1 (`pplx_asi_glm`) | no public numbers, budget tier | estimated |
+| # | Model (highest level) | AA index v5 | LiveBench 2.0 | What changed, in short |
+|---|---|---|---|---|
+| 1 | Claude Fable 5.2 Max | 64.8 | 84.9 | +1. Anthropic's true flagship; beats Opus 5.5 across technical, coding, reasoning |
+| 2 | GPT-6.2 Astra Max | 62.2 | 84.9 | +1. Clear #2 overall; leads hard math, science, research |
+| 3 | Gemini 4 Neon Xhigh | 61.5 | 87.4 | +3. The sleeper hit; outperforms Opus 5.5 and GPT-6.2 Sol independently |
+| 4 | Gemini 4 Carbon High | 60.1 | 83.3 | +3. Beats Opus 5.5 on AA, slower and less consistent than Neon |
+| 5 | Claude Opus 5.5 Max | 59.1 | 83.4 | -4. The old #1; trails Fable 5.2, Astra and the top Gemini 4 tiers |
+| 6 | GPT-6.2 Sol Max | 57.3 | 80.3 | -2. Strong everyday model, behind Opus 5.5 and the top Gemini 4 tiers |
+| 7 | Claude Sonnet 5.5 Max | 54.7 | 76.8 | +1. Edges Gemini 4 Hydrogen on overall reasoning and terminal coding |
+| 8 | Gemini 4 Hydrogen Xhigh | 54.1 | 77.0 | -3. Fast budget tier, nowhere near Neon or Carbon in deep reasoning |
+| 9 | Kimi K3 Max / K3 Pro | 43.6 (47) | 65.0 (68.7) | +1. Beats Grok 4.7 and GLM 5.3 on independent reasoning and coding |
+| 10 | Grok 4.7 Xhigh | 35.0 (46) v5.0 | 67.9 | -1. Good on legal and knowledge-work harnesses, weak on raw science and coding |
+| 11 | GLM 5.3 Max | 32.0 | 60.7 (Flash) | Solid open weights, trails Kimi K3 and Grok 4.7 on composite reasoning |
+| 12 | Nemotron 3.5 Super VL | 14.0 | 47.0 | Built for fast, cheap multimodal throughput, not frontier reasoning |
+| 13 | Computer-1 | N/A | N/A | No verified frontier; treat as a budget executor |
 
-Practical rule: for hard work ask for `mode: "copilot"` free, and only name a
-frontier model when the user insists, knowing the server may resolve to `turbo`.
+Mapping this table onto the plugin:
+
+| Ranking entry | Search ids (free) | Computer id (credits) |
+|---|---|---|
+| Claude Fable 5.2 Max | `claudefable52` / `claudefable52thinking` (Max plan) | `pplx_asi_fable_5` |
+| GPT-6.2 Astra Max | `gpt6_2_astra` / `gpt6_2_astra_thinking` (Max plan) | `pplx_asi_gpt_6_2_astra` |
+| Gemini 4 Neon Xhigh | `geminineon` / `geminineonthinking` | `pplx_asi_gemini_neon` |
+| Gemini 4 Carbon High | `gemini4carbon` / `gemini4carbonthinking` | `pplx_asi_gemini_4_carbon` |
+| Claude Opus 5.5 Max | `claude55opus` / `claude55opusthinking` (Max plan) | `pplx_asi_opus` (`pplx_asi_opus_fast` costs more) |
+| GPT-6.2 Sol Max | `gpt6_2_sol` / `gpt6_2_sol_thinking` | `pplx_asi_gpt_6_2_sol` |
+| Claude Sonnet 5.5 Max | `claude55sonnet` / `claude55sonnetthinking` | `pplx_asi_sonnet` |
+| Gemini 4 Hydrogen Xhigh | `gemini4hydrogen` / `gemini4hydrogenthinking` | none; no Hydrogen Computer id exists |
+| Kimi K3 Max / Pro | `kimik3thinking` | `pplx_asi_kimi_k3` |
+| Grok 4.7 Xhigh | `grok47` / `grok47thinking` | `pplx_asi_grok` |
+| GLM 5.3 Max | `glm_5_3_thinking` | `pplx_asi_glm_5_3` |
+| Nemotron 3.5 Super VL | `nv_nemotron_3_5_super` | none |
+| Computer-1 | none | `pplx_asi_glm` |
+
+"For Xhigh/High/Max" in the ranking is the effort level to pass when the model
+runs on Computer: `effort: "xhigh"`, `"high"`, `"max"`. On search the same choice
+is the `*_thinking` id, there is no effort knob.
+
+Practical rule: free search is the default, and inside it the best available
+reasoning is Gemini 4 Neon/Carbon thinking ids. Name a frontier model only when
+the user asks, knowing the server may resolve to `turbo`. Computer model and
+effort choices only with explicit consent, and they fail closed while the
+account is out of credits.
 
 ## Summoning agents
 
@@ -194,8 +220,11 @@ steps; `worker_send` when you only need Perplexity's answer with memory.
 
 ## Evidence and sources
 
-Benchmark figures came from public pages read on 2026-12-07:
-`aimodelrankings.org` (AMR, SWE-Bench), `zerx.dev/en/benchmarks` (max-effort
-scores), `llmbenchmark.ai` (Gemini 4 Neon GPQA Diamond 96.3%), `benchlm.ai`
-(GLM-5.3 63.2/100, #42 of 219), `llmlearner.com` and `datacamp.com` (Fable 5.2,
-GPT-6.2 Astra/Sol). Re-check before quoting numbers as current.
+The ranking section is the operator-supplied table, scored with **AA index v5**
+and **LiveBench 2.0** at each model's highest reasoning level; treat it as the
+authority for ordering and ignore older v4 numbers quoted elsewhere. The
+free/credit split, reasoning levels and harness presets come from the app's live
+config (`/rest/models/config/v2`, `/rest/models/modes`) and were verified by
+routing calls whose `routed model` echoed the request. Credit gating comes from
+`/rest/billing/credits/balance` and `/rest/billing/asi-access-decision`. Re-run
+`credits` and `models` before quoting any of it as current.

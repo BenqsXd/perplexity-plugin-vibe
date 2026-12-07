@@ -325,3 +325,13 @@ Vibe (`agents.spawn` + `agents.send_message`), which the skill documents.
 Readiness before publishing: MCP handshake and 16 tools, session, credits, ask,
 models, worker round trip, app auto-restart, skills frontmatter matching their
 directories, plugin.json v2.0.0, installed to `~/.vibe/plugins/perplexity`.
+
+### Ranking source correction
+
+The first intelligence ranking in `skills/use` used scraped v4-index numbers and
+over-ranked Claude Opus 5.5. Replaced with the operator-supplied table scored on
+AA index v5 and LiveBench 2.0 at highest reasoning level: Fable 5.2 (64.8)
+leads, then GPT-6.2 Astra (62.2), Gemini 4 Neon (61.5), Gemini 4 Carbon (60.1),
+Opus 5.5 (59.1), Sol (57.3), Sonnet 5.5 (54.7), Hydrogen (54.1), Kimi K3 (43.6),
+Grok 4.7 (35.0), GLM 5.3 (32.0), Nemotron 3.5 (14.0), Computer-1 (N/A). Skills
+now map each entry to its search and Computer ids.
