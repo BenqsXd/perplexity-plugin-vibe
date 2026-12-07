@@ -46,6 +46,8 @@ key, no per-token bill. Credits exist only for Computer.
 
 `raw` refuses anything outside `/rest/` and `/api/`, and anything but GET/POST.
 
+**A timed-out answer is retrievable.** If `ask` or `worker_send` is cancelled because the host's tool budget expired (Vibe's `run_typescript` program budget is 60 s), the request keeps running in the app and the thread finishes. `threads` lists it; `raw { method: "GET", path: "/rest/thread/<uuid>" }` returns the whole thread, and the final answer sits in `entries[0].text` as the last `FINAL` chunk. Prefer this over re-asking: it costs nothing and keeps the answer's citations.
+
 ## What actually works through the app proxy
 
 Verified against this app build. Do not promise more.
@@ -207,6 +209,7 @@ steps; `worker_send` when you only need Perplexity's answer with memory.
 | `status: BLOCKED`, `insufficient_credits` | Computer is out of credits | report the balance from `credits`; offer free path |
 | `Please try again later.` | transient backend or plan quota | retry once, then report |
 | `HTTP 401` from `raw` | endpoint needs a scope this build lacks (automations, connectors) | do not retry |
+| answer cancelled: `ask` / `worker_send` ran past the host's tool budget (e.g. **60 s**) and returned `tool_timeout` | the request is not lost - Perplexity keeps answering and the thread completes server-side | list with `threads`, then `raw { method: "GET", path: "/rest/thread/<uuid>" }` and read the answer out of the entry's `text`; the uuid is the tail of the `search/<uuid>` URL. Do this before re-asking, and never re-ask a thinking model twice into the same budget |
 | `HTTP 400` from `ask` with `mode: research` | deep research is not reachable through the proxy | say so; it needs the app UI |
 | app UI shows a refill prompt | Computer only | `credits` proves it; search still free |
 
