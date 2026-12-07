@@ -300,3 +300,28 @@ byte-identical, so search is not credit-metered on this account.
 Added a `credits` tool over `/rest/billing/credits/balance` and
 `/rest/billing/asi-access-decision`, and a credit line in `session`. The tools
 now name the exact blocker instead of echoing an app prompt.
+
+## Amendment 6: full usage skill and persistent workers
+
+`skills/use/SKILL.md` is the operating manual: every tool, the free/credit split,
+every model with its reasoning levels, a benchmark-sourced intelligence ranking,
+agent and worker patterns, and the failure playbook. Free-by-default is stated
+as a hard rule there and in the `perplexity:delegate` agent.
+
+Workers close the messaging gap the app's follow-up route leaves open. The app
+keeps the thread on a follow-up (`existing_uuid` + `read_write_token` +
+`parent_context_uuid`) but does not carry prior turns, which the model itself
+reported ("I need the prior context"). So `server/worker.mjs` stores a per-worker
+transcript in `PLUGIN_DATA/workers.json` and replays a bounded slice into each
+ask. `worker_send` messages a worker, `worker_history` reads it, `worker_reset`
+forgets it. A per-worker promise chain serializes concurrent calls; without it,
+a batched pair of sends both saw an empty transcript and the second forgot the
+first.
+
+Verified: turn 1 "remember 47" → "Remembered: 47"; turn 2 "which number" → "47";
+`worker_history` shows 4 turns. Master↔worker messaging also exists natively in
+Vibe (`agents.spawn` + `agents.send_message`), which the skill documents.
+
+Readiness before publishing: MCP handshake and 16 tools, session, credits, ask,
+models, worker round trip, app auto-restart, skills frontmatter matching their
+directories, plugin.json v2.0.0, installed to `~/.vibe/plugins/perplexity`.

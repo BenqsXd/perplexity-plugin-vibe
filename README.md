@@ -55,6 +55,8 @@ Call `session`. It attaches, or restarts the app, by itself:
 | `files` | Files attached to the account |
 | `tasks` | Scheduled Perplexity Tasks |
 | `credits` | Credit balance, out-of-credits state, what it blocks, renewal date |
+| `worker_send` | Message a named Perplexity worker; keeps a transcript per worker |
+| `worker_history` / `worker_list` / `worker_reset` | Inspect or forget workers |
 | `raw` | Any `/rest/` or `/api/` GET or POST through the app session |
 | `status` | App path, port, one round-trip check |
 | `relaunch` | Restart the app with a debugging port |
@@ -91,10 +93,15 @@ With credits available the same call runs at the routed model and effort.
 
 ## Skills and agent
 
+- `perplexity:use` — the full manual: tools, free vs credit models, reasoning
+  levels, benchmark ranking, agents and workers, failure playbook
 - `perplexity:setup` — app lifecycle and diagnosis
 - `perplexity:ask` — when to delegate and how to shape the request
 - `perplexity:review` — independent review of a diff or design decision
 - `perplexity:delegate` — subagent for self-contained research tasks
+
+Default policy everywhere: free search models and modes first; credit-spending
+features only when the user asks for them explicitly.
 
 ## Limits
 

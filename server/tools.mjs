@@ -1,5 +1,6 @@
 import { AppNotAttachable, resolveAppExecutable, cdpVersion, DEFAULT_PORT } from './app.mjs';
 import { ask, creditsReport, httpRequest, models, relaunch, sessionReport, spaces, threads } from './api.mjs';
+import { listWorkers, messageWorker, readWorker, resetWorker } from './worker.mjs';
 
 const SOURCES = ['web', 'scholar', 'social', 'finance'];
 
@@ -249,6 +250,99 @@ export const tools = [
         const tasks = JSON.parse(result.body).tasks || [];
         if (!tasks.length) return text('No tasks.');
         return text(tasks.map((task) => `- ${task.title || task.name || task.id}${task.schedule ? ` (${task.schedule})` : ''}`).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'worker_send',
+    description: [
+      'Message a named Perplexity worker and get its reply. The worker keeps a transcript in PLUGIN_DATA and replays it into each ask, so this is a real back-and-forth, not one-shot queries.',
+      'Defaults: worker_id "main", mode copilot, model pplx_pro, no credits. Pass worker_id to run several workers in parallel.',
+      'Computer routing (mode asi) needs allow_credits: true.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string', description: 'What to tell the worker.' },
+        worker_id: { type: 'string', description: 'Worker name. Default "main".' },
+        mode: { type: 'string', enum: ['copilot', 'concise', 'asi'], description: 'Default copilot (free). asi spends credits.' },
+        model: { type: 'string', description: 'Model id. Defaults to pplx_pro for search, pplx_asi for asi.' },
+        effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], description: 'Reasoning effort for mode asi.' },
+        harness: { type: 'string', enum: ['light', 'standard', 'high', 'ultra'], description: 'Computer harness preset for mode asi.' },
+        allow_credits: { type: 'boolean', description: 'Required true for mode asi. Default false.' },
+      },
+      required: ['message'],
+    },
+    async handler(args, ctx) {
+      try {
+        const result = await messageWorker({
+          message: args.message,
+          workerId: args.worker_id,
+          mode: args.mode || 'copilot',
+          model: args.model,
+          effort: args.effort,
+          harness: args.harness,
+          allowCredits: Boolean(args.allow_credits),
+          onProgress: (progress) => ctx?.progress(`${progress.chars || 0} chars, ${progress.status || 'working'}`),
+        });
+        const lines = [];
+        if (result.restartedApp) lines.push('(The Perplexity app had no debugging port, so the plugin restarted it. Unsent input in the app was lost.)');
+        lines.push(result.text || '(no answer text returned)');
+        lines.push('');
+        lines.push(`worker: ${result.workerId} (turn ${result.turns}) | routed model: ${result.model} | status: ${result.status}`);
+        if (result.lockedReason) lines.push(`locked_reason: ${result.lockedReason}`);
+        if (result.threadSlug) lines.push(`thread: https://www.perplexity.ai/search/${result.threadSlug}`);
+        if (result.sources?.length) {
+          lines.push('', 'sources:');
+          result.sources.slice(0, 12).forEach((source, index) => lines.push(`${index + 1}. ${source.title}\n   ${source.url}`));
+        }
+        return text(lines.join(String.fromCharCode(10)));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'worker_history',
+    description: 'Read the full transcript of a Perplexity worker.',
+    inputSchema: {
+      type: 'object',
+      properties: { worker_id: { type: 'string', description: 'Worker name. Default "main".' } },
+      required: [],
+    },
+    async handler(args) {
+      try {
+        return text(await readWorker(args.worker_id));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'worker_list',
+    description: 'List Perplexity workers and their turn counts.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        return text(listWorkers());
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'worker_reset',
+    description: 'Forget a Perplexity worker transcript. The worker id becomes reusable from zero.',
+    inputSchema: {
+      type: 'object',
+      properties: { worker_id: { type: 'string', description: 'Worker name. Default "main".' } },
+      required: [],
+    },
+    async handler(args) {
+      try {
+        return text(await resetWorker(args.worker_id));
       } catch (error) {
         return fail(attachFailure(error));
       }
