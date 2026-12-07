@@ -332,6 +332,25 @@ export async function threads(limit = 10) {
   return parseMaybeJson(result.body);
 }
 
+export async function creditsReport() {
+  const session = await pageSession();
+  try {
+    const read = async (path) => {
+      try {
+        const result = await session.raw('GET', path, null);
+        return result.status === 200 ? parseMaybeJson(result.body) : { error: `HTTP ${result.status}`, body: String(result.body).slice(0, 200) };
+      } catch (error) {
+        return { error: error.message };
+      }
+    };
+    const balance = await read('/rest/billing/credits/balance');
+    const access = await read('/rest/billing/asi-access-decision');
+    return { balance, access };
+  } finally {
+    session.close();
+  }
+}
+
 export async function sessionReport() {
   const session = await pageSession();
   try {
@@ -346,10 +365,16 @@ export async function sessionReport() {
     const threadsProbe = await probe('POST', '/rest/thread/list_ask_threads', { limit: 1, offset: 0 });
     const modelsProbe = await probe('GET', '/rest/models/config/v2');
     const subscriptionProbe = await probe('GET', '/rest/user/pplx-subscription');
+    const balanceProbe = await probe('GET', '/rest/billing/credits/balance');
+    const accessProbe = await probe('GET', '/rest/billing/asi-access-decision');
     return {
       threads: threadsProbe,
       models: modelsProbe,
       subscription: subscriptionProbe,
+      credits: {
+        balance: balanceProbe.status === 200 ? parseMaybeJson(balanceProbe.body) : { error: `HTTP ${balanceProbe.status}` },
+        access: accessProbe.status === 200 ? parseMaybeJson(accessProbe.body) : { error: `HTTP ${accessProbe.status}` },
+      },
       app: {
         port: session.app?.port,
         restarted: Boolean(session.app?.restarted),

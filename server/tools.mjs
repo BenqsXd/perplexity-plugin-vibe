@@ -1,5 +1,5 @@
 import { AppNotAttachable, resolveAppExecutable, cdpVersion, DEFAULT_PORT } from './app.mjs';
-import { ask, httpRequest, models, relaunch, sessionReport, spaces, threads } from './api.mjs';
+import { ask, creditsReport, httpRequest, models, relaunch, sessionReport, spaces, threads } from './api.mjs';
 
 const SOURCES = ['web', 'scholar', 'social', 'finance'];
 
@@ -146,6 +146,11 @@ export const tools = [
         if (report.app?.restarted) lines.push('note: the app was running without a debugging port, so the plugin restarted it just now.');
         lines.push(`threads: HTTP ${report.threads.status}`);
         lines.push(`models: HTTP ${report.models.status}`);
+        const balanceCents = Number(report.credits?.balance?.balance_cents);
+        if (Number.isFinite(balanceCents)) {
+          const outOfCredits = Boolean(report.credits?.access?.is_out_of_credits);
+          lines.push(`credits: ${balanceCents.toFixed(2)} cents${outOfCredits ? ' (out of credits: Computer blocked, search unaffected)' : ''}`);
+        }
         lines.push(`subscription: HTTP ${report.subscription.status} ${report.subscription.body.slice(0, 200)}`);
         if (report.threads.status === 200 && report.models.status === 200) {
           lines.push('', 'session: working. Requests run as the app\'s signed-in account.');
@@ -244,6 +249,40 @@ export const tools = [
         const tasks = JSON.parse(result.body).tasks || [];
         if (!tasks.length) return text('No tasks.');
         return text(tasks.map((task) => `- ${task.title || task.name || task.id}${task.schedule ? ` (${task.schedule})` : ''}`).join('\n'));
+      } catch (error) {
+        return fail(attachFailure(error));
+      }
+    },
+  },
+  {
+    name: 'credits',
+    description: 'Report credit balance, whether the account is out of credits, and what that blocks. Search modes spend no credits; Computer (mode asi) does.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    async handler() {
+      try {
+        const { balance, access } = await creditsReport();
+        const lines = [];
+        if (balance?.error) {
+          lines.push(`balance: unavailable (${balance.error})`);
+        } else {
+          const cents = Number(balance.balance_cents);
+          lines.push(`balance: ${Number.isFinite(cents) ? cents.toFixed(4) : 'unknown'} credits (1 credit = 1 US cent)`);
+          lines.push(`auto top-up: ${balance.auto_topup_enabled ? `on, ${balance.auto_topup_amount_cents} cents at ${balance.auto_topup_threshold_cents}` : 'off'}`);
+          if (balance.renewal_date_ts) lines.push(`renewal: ${new Date(balance.renewal_date_ts * 1000).toISOString().slice(0, 10)}`);
+          const grants = balance.credit_grants || [];
+          lines.push(`grants: ${grants.length ? grants.map((g) => g.name || 'grant').join(', ') : 'none'}`);
+        }
+        if (access?.error) {
+          lines.push(`access: unavailable (${access.error})`);
+        } else {
+          lines.push(`out of credits: ${access.is_out_of_credits ? 'yes' : 'no'} | out of budget: ${access.is_out_of_budget ? 'yes' : 'no'} | budget: ${access.budget_type}`);
+          lines.push(`computer allowed by plan: ${access.can_use_computer ? 'yes' : 'no'} | top-up available: ${access.can_enable_topup ? 'yes' : 'no'}`);
+          if (access.requires_explicit_resume_after_credit_refill) lines.push('after a refill the app needs an explicit resume; the plugin re-checks credits on the next call.');
+          if (access.is_out_of_credits) {
+            lines.push('', 'effect: mode asi refuses with locked_reason "insufficient_credits". If something else reports a limit, call this tool before assuming credits are the cause: search modes spend none.');
+          }
+        }
+        return text(lines.join(String.fromCharCode(10)));
       } catch (error) {
         return fail(attachFailure(error));
       }

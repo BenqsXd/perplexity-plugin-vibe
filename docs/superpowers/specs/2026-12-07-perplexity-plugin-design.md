@@ -286,3 +286,17 @@ call `session` → `debugging port: 9222 open`, `note: the app was running witho
 a debugging port, so the plugin restarted it just now`, threads/models 200.
 `ask` in the same state answers and prepends the same note. With the opt-out
 set, the call returns `APP_NO_CDP` and the app is left untouched.
+
+## Amendment 5: credit state is visible, not guessed
+
+The app's "refill credits" prompt is about Computer, not search. Measured at the
+moment it appeared: `balance_cents: -4.637381127645`, `is_out_of_credits: true`,
+`is_out_of_budget: true`, `budget_type: "credit"`, `credit_grants: []`,
+`auto_topup_enabled: false`, `renewal_date_ts` → 2026-12-26, and
+`requires_explicit_resume_after_credit_refill: true`. Both `copilot` and
+`concise` asks still returned `COMPLETED` and left `balance_cents`
+byte-identical, so search is not credit-metered on this account.
+
+Added a `credits` tool over `/rest/billing/credits/balance` and
+`/rest/billing/asi-access-decision`, and a credit line in `session`. The tools
+now name the exact blocker instead of echoing an app prompt.

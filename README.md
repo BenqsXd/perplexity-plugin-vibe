@@ -54,6 +54,7 @@ Call `session`. It attaches, or restarts the app, by itself:
 | `computer_tasks` | Computer (agentic browser) tasks on the account |
 | `files` | Files attached to the account |
 | `tasks` | Scheduled Perplexity Tasks |
+| `credits` | Credit balance, out-of-credits state, what it blocks, renewal date |
 | `raw` | Any `/rest/` or `/api/` GET or POST through the app session |
 | `status` | App path, port, one round-trip check |
 | `relaunch` | Restart the app with a debugging port |
@@ -100,7 +101,11 @@ With credits available the same call runs at the routed model and effort.
 - Web-app endpoints, not a public API. Perplexity can change them; endpoint
   strings live in `server/api.mjs`.
 - Plan quotas and rate limits apply and surface as tool errors verbatim.
-- No tool spends credits.
+- Search modes (`copilot`, `concise`) spend no credits: a full ask left
+  `balance_cents` byte-identical. Computer (`asi`) spends them and refuses when
+  the balance is out, with `locked_reason: "insufficient_credits"`.
+- Call `credits` to see the balance and what a shortfall blocks, instead of
+  guessing from an app prompt.
 - The app must be running with a debugging port, which the plugin arranges. That
   port is a local CDP endpoint: any local process that finds it can drive the
   app.

@@ -40,6 +40,8 @@ session is live and the plugin's fetches are authenticated.
 | `HTTP 401` / `Authentication required` | app signed out | sign in in the app window |
 | `HTTP 403` with HTML | Cloudflare challenge on the app's proxy | open the app, load a thread, retry |
 | `ask` returns "Please try again later." | plan limit or transient backend error | retry once; if it persists, the account hit a quota |
+| app shows a refill-credits prompt | Computer is out of credits | run `credits`; search modes are unaffected by a credit shortfall |
+| `locked_reason: "insufficient_credits"` | Computer has no credit balance | refill or wait for renewal, or use `mode: copilot` |
 
 ## Privacy
 
